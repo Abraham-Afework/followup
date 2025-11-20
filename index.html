@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Part Follow-Up Sheet</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" />
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+<link href="https://cdn.jsdelivr.net/npm/tom-select/dist/css/tom-select.bootstrap5.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/tom-select/dist/js/tom-select.complete.min.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<style>
+:root{--bg:#f7f9fc;--card:#ffffff;--muted:#6b7280;--accent:#2563eb}
+body{font-family:Inter,Segoe UI,system-ui,Arial,sans-serif;background:var(--bg);color:#0f172a;margin:0;padding:20px}
+.wrap{max-width:1200px;margin:0 auto}
+.card{background:var(--card);border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.08);padding:18px;margin-bottom:18px}
+header h1{margin:0 0 6px;font-size:20px}
+header p{margin:0;color:var(--muted);font-size:13px}
+form{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;align-items:center}
+form input, form select, form button, form textarea{padding:8px 10px;border-radius:8px;border:1px solid #e6edf3;font-size:13px}
+form textarea{resize:vertical;grid-column:span 2}
+.full {grid-column:span 2}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{background:var(--accent);color:white;border:none;padding:8px 12px;border-radius:8px;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--accent);border:1px solid #dbeafe}
+.btn.warn{background:#f59e0b}
+.table-wrap{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:10px 8px;text-align:left;border-bottom:1px solid #eef2f7}
+th{background:#fbfdff;position:sticky;top:0;z-index:2;cursor:pointer}
+tr:hover{background:#fbfdff}
+tr.overdue td{background:#fef2f2}
+.small{font-size:12px;color:var(--muted)}
+.status{padding:6px 8px;border-radius:999px;font-weight:600;font-size:12px;color:white;display:inline-block}
+.status.Open{background:#ef4444}
+.status.Ordered{background:#f97316}
+.status.Received{background:#10b981}
+.status.Closed{background:#6b7280}
+.controls{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+input[type=file]{padding:6px}
+table tbody input[type="checkbox"]:checked {accent-color: #10b981;}
+.pagination{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;align-items:center;}
+.pagination button{padding:4px 8px;border-radius:6px;border:1px solid #dbeafe;background:white;color:var(--accent);}
+.pagination button.active{background:var(--accent);color:white;}
+.toast-container{position:fixed;top:10px;right:10px;z-index:1050;}
+@media (max-width:900px){ form{grid-template-columns:repeat(2,1fr)} form textarea{grid-column:span 2} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <div class="card">
+    <header>
+      <h1>Part Follow-Up Sheet</h1>
+      <p class="small">IndexedDB storage. Import/export CSV & Excel. Bulk actions, undo, date filters & pagination. Includes AOG/high priority & overdue alerts.</p>
+    </header>
+  </div>
+
+  <div class="card">
+    <form id="partForm">
+      <select id="aircraftReg" required></select>
+      <input id="partName" placeholder="Part Name" required />
+      <input id="requestId" placeholder="Request ID" required />
+      <input id="requestDate" type="date" required />
+      <select id="status" required>
+        <option>Open</option>
+        <option>Ordered</option>
+        <option>Received</option>
+        <option>Closed</option>
+      </select>
+      <textarea id="notes" placeholder="Notes (optional)" rows="2"></textarea>
+      <div style="display:flex;align-items:center;gap:4px">
+        <input type="checkbox" id="cep">
+        <label for="cep" style="font-size:12px">CEP</label>
+      </div>
+      <div style="display:flex;align-items:center;gap:4px">
+        <input type="checkbox" id="aog">
+        <label for="aog" style="font-size:12px">AOG</label>
+      </div>
+      <div style="grid-column:1/-1;display:flex;gap:8px;margin-top:6px">
+        <button type="submit" class="btn" id="saveBtn">Save</button>
+        <button type="button" id="resetBtn" class="btn ghost">Reset</button>
+        <button type="button" id="clearAllBtn" class="btn ghost">Clear All</button>
+        <button type="button" id="undoBtn" class="btn ghost">Undo Last</button>
+        <div style="margin-left:auto" class="small">Records: <span id="count">0</span></div>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="controls">
+      <input id="searchInput" placeholder="Search by Reg, Part, ReqID..." />
+      <select id="filterStatus">
+        <option value="">Filter by status (all)</option>
+        <option>Open</option><option>Ordered</option><option>Received</option><option>Closed</option>
+      </select>
+      <select id="filterDate">
+        <option value="">Date filter</option>
+        <option value="today">Today</option>
+        <option value="week">This Week</option>
+        <option value="month">This Month</option>
+        <option value="overdue">Overdue</option>
+      </select>
+      <select id="pageSizeSelect">
+        <option value="10">10 per page</option>
+        <option value="15" selected>15 per page</option>
+        <option value="30">30 per page</option>
+      </select>
+      <button id="bulkDeleteBtn" class="btn warn">Delete Selected</button>
+      <button id="bulkReceivedBtn" class="btn">Mark Received</button>
+      <button id="exportCsvBtn" class="btn">Export CSV</button>
+      <button id="exportExcelBtn" class="btn">Export Excel</button>
+      <input id="importFile" type="file" accept=".csv,.xlsx" />
+      <button id="refreshBtn" class="btn ghost">Refresh</button>
+    </div>
+    <div class="table-wrap">
+      <table id="partsTable">
+        <thead>
+          <tr>
+            <th><input type="checkbox" id="selectAll"/></th>
+            <th data-sort="index">#</th>
+            <th data-sort="aircraftReg">Reg</th>
+            <th data-sort="partName">Part Name</th>
+            <th data-sort="requestId">Req ID</th>
+            <th data-sort="requestDate">Date</th>
+            <th data-sort="status">Status</th>
+            <th>Notes</th>
+            <th>CEP</th>
+            <th>AOG</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="pagination" id="pagination"></div>
+  </div>
+</div>
+
+<script>
+// --- Toast Notification ---
+function showToast(msg,type='primary',duration=4000){
+  const container=document.getElementById('toastContainer');
+  const toast=document.createElement('div');
+  toast.className=`toast align-items-center text-bg-${type} border-0`;
+  toast.role='alert';
+  toast.ariaLive='assertive';
+  toast.ariaAtomic='true';
+  toast.innerHTML=`<div class="d-flex"><div class="toast-body">${msg}</div>
+    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div>`;
+  container.appendChild(toast);
+  const bsToast=new bootstrap.Toast(toast,{delay:duration});
+  bsToast.show();
+  toast.addEventListener('hidden.bs.toast',()=>{toast.remove();});
+}
+
+// --- IndexedDB ---
+const DB_NAME='PartDB', STORE='parts', DB_VERSION=1;
+let lastAction=null;
+function openDB(){return new Promise((res,reject)=>{
+  const r=indexedDB.open(DB_NAME,DB_VERSION);
+  r.onupgradeneeded=e=>{
+    const db=e.target.result;
+    if(!db.objectStoreNames.contains(STORE)){
+      const os=db.createObjectStore(STORE,{keyPath:'id',autoIncrement:true});
+      os.createIndex('requestId','requestId',{unique:true});
+    }
+  };
+  r.onsuccess=()=>res(r.result);
+  r.onerror=()=>reject(r.error);
+});}
+async function withStore(mode,cb){const db=await openDB();return new Promise((res,reject)=>{
+  const tx=db.transaction(STORE,mode); const store=tx.objectStore(STORE);
+  const r=cb(store); tx.oncomplete=()=>res(r); tx.onerror=()=>reject(tx.error);
+});}
+const addPart=obj=>withStore('readwrite',s=>s.add(obj));
+const updatePart=obj=>withStore('readwrite',s=>s.put(obj));
+const deletePart=id=>withStore('readwrite',s=>s.delete(id));
+const clearAll=()=>withStore('readwrite',s=>s.clear());
+async function getAllParts(){ const db=await openDB(); return new Promise((res,reject)=>{
+  const tx=db.transaction(STORE,'readonly'); const store=tx.objectStore(STORE);
+  const r=store.getAll(); r.onsuccess=()=>res(r.result); r.onerror=()=>reject(r.error);
+});}
+
+// --- UI Elements ---
+const form=document.getElementById('partForm');
+const aircraftRegEl=document.getElementById('aircraftReg');
+const partName=document.getElementById('partName');
+const requestId=document.getElementById('requestId');
+const requestDate=document.getElementById('requestDate');
+const statusEl=document.getElementById('status');
+const notesEl=document.getElementById('notes');
+const cepEl=document.getElementById('cep');
+const aogEl=document.getElementById('aog'); // NEW
+const partsTableBody=document.querySelector('#partsTable tbody');
+const countEl=document.getElementById('count');
+const saveBtn=document.getElementById('saveBtn');
+const resetBtn=document.getElementById('resetBtn');
+const clearAllBtn=document.getElementById('clearAllBtn');
+const undoBtn=document.getElementById('undoBtn');
+const exportCsvBtn=document.getElementById('exportCsvBtn');
+const exportExcelBtn=document.getElementById('exportExcelBtn');
+const importFile=document.getElementById('importFile');
+const searchInput=document.getElementById('searchInput');
+const filterStatus=document.getElementById('filterStatus');
+const filterDate=document.getElementById('filterDate');
+const refreshBtn=document.getElementById('refreshBtn');
+const bulkDeleteBtn=document.getElementById('bulkDeleteBtn');
+const bulkReceivedBtn=document.getElementById('bulkReceivedBtn');
+const selectAllEl=document.getElementById('selectAll');
+const paginationEl=document.getElementById('pagination');
+const pageSizeSelect=document.getElementById('pageSizeSelect');
+
+const aircraftList=[ "ET-ALO","ET-ALP","ET-BBE","ET-BBF","ET-ANN","ET-ANO","ET-ANP","ET-ANQ","ET-ANR","ET-AQL",
+"ET-APX","ET-APY","ET-ASK","ET-ASL","ET-BBG","ET-APS","ET-APU","ET-ARI","ET-ARJ","ET-ARK",
+"ET-AVN","ET-AVQ","ET-AVT","ET-AWE","ET-BAA","ET-BAB","ET-BAC" ];
+
+let editId=null, partsCache=[], currentPage=1, pageSize=15;
+let sortConfig={key:null,asc:true};
+
+// --- Init ---
+window.addEventListener('DOMContentLoaded',()=>{
+  new TomSelect('#aircraftReg',{ options:aircraftList.map(v=>({value:v,text:v})), maxItems:1, create:false, placeholder:'Select Aircraft' });
+  requestDate.value=new Date().toISOString().slice(0,10);
+  loadAndRender();
+});
+
+// --- Helpers ---
+function formatDate(d){ const dt=new Date(d); return isNaN(dt)?'':`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`; }
+function escapeHtml(s){return String(s||'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+// --- Filter / Search ---
+function filterParts(data){
+  const q=(searchInput.value||'').toLowerCase();
+  const statusVal=filterStatus.value;
+  const dateFilterVal=filterDate.value;
+  const today=new Date();
+  return data.filter(p=>{
+    if(statusVal && p.status!==statusVal) return false;
+    if(q && ![p.aircraftReg,p.partName,p.requestId].some(f=>f.toLowerCase().includes(q))) return false;
+    const d=new Date(p.requestDate);
+    switch(dateFilterVal){
+      case 'today': if(d.toDateString()!==today.toDateString()) return false; break;
+      case 'week': {
+        const start= new Date(today); start.setDate(today.getDate()-today.getDay());
+        const end=new Date(start); end.setDate(start.getDate()+6);
+        if(d<start||d>end) return false; break;
+      }
+      case 'month': if(d.getMonth()!==today.getMonth()||d.getFullYear()!==today.getFullYear()) return false; break;
+      case 'overdue': if(d>=today) return false; break;
+    }
+    return true;
+  });
+}
+
+// --- Sort Function ---
+function sortParts(data){
+  if(!sortConfig.key) return data;
+  return data.slice().sort((a,b)=>{
+    let v1=a[sortConfig.key],v2=b[sortConfig.key];
+    if(sortConfig.key==='requestDate'){ v1=new Date(v1); v2=new Date(v2);}
+    if(v1<v2) return sortConfig.asc?-1:1;
+    if(v1>v2) return sortConfig.asc?1:-1;
+    return 0;
+  });
+}
+
+// --- Render Table ---
+function renderTable(data){
+  const filtered = filterParts(data);
+  const sorted = sortParts(filtered);
+
+  const nonClosed = sorted.filter(p => String(p.status).toLowerCase() !== 'closed');
+  const closedOnly = sorted.filter(p => String(p.status).toLowerCase() === 'closed');
+  const finalList = nonClosed.concat(closedOnly);
+
+  const totalPages = Math.ceil(finalList.length/pageSize)||1;
+  if(currentPage>totalPages) currentPage=totalPages;
+  const start=(currentPage-1)*pageSize;
+  const pageData=finalList.slice(start,start+pageSize);
+
+  partsTableBody.innerHTML='';
+  const today=new Date();
+  pageData.forEach((p,index)=>{
+    const tr=document.createElement('tr');
+    const overdue = p.status!=='Received' && new Date(p.requestDate)<today;
+    if(overdue) tr.classList.add('overdue');
+    if(p.aog) tr.style.backgroundColor='#f87171'; // RED for AOG
+    tr.innerHTML=`<td><input type="checkbox" data-id="${p.id}"/></td>
+      <td>${start+index+1}</td>
+      <td>${escapeHtml(p.aircraftReg)}</td>
+      <td>${escapeHtml(p.partName)}</td>
+      <td>${escapeHtml(p.requestId)}</td>
+      <td>${escapeHtml(p.requestDate)}</td>
+      <td><span class="status ${escapeHtml(p.status)}">${escapeHtml(p.status)}</span></td>
+      <td>${escapeHtml(p.notes)}</td>
+      <td style="text-align:center"><input type="checkbox" ${p.cep?'checked':''} disabled></td>
+      <td style="text-align:center"><input type="checkbox" ${p.aog?'checked':''} disabled></td>
+      <td>
+        <button data-id="${p.id}" class="btn btn-sm ghost btn-edit"><i class="bi bi-pencil"></i></button>
+        <button data-id="${p.id}" class="btn btn-sm ghost btn-del"><i class="bi bi-trash"></i></button>
+      </td>`;
+    partsTableBody.appendChild(tr);
+  });
+
+  renderPagination(Math.ceil(finalList.length/pageSize)||1);
+  attachRowHandlers();
+  countEl.textContent=filtered.length;
+  if(pageData.some(p=>p.status!=='Received' && new Date(p.requestDate)<today)){
+    showToast('You have overdue parts!', 'danger', 5000);
+  }
+}
+
+// --- Pagination ---
+function renderPagination(totalPages){
+  paginationEl.innerHTML='';
+  for(let i=1;i<=totalPages;i++){
+    const btn=document.createElement('button');
+    btn.textContent=i;
+    if(i===currentPage) btn.classList.add('active');
+    btn.addEventListener('click',()=>{currentPage=i; renderTable(partsCache);});
+    paginationEl.appendChild(btn);
+  }
+}
+
+// --- Event Handlers ---
+form.addEventListener('submit', async e=>{
+  e.preventDefault();
+  const val = aircraftRegEl.tomselect.getValue();
+  const obj = {
+    aircraftReg: val,
+    partName: partName.value.trim(),
+    requestId: requestId.value.trim(),
+    requestDate: requestDate.value,
+    status: statusEl.value,
+    notes: notesEl.value.trim(),
+    cep: cepEl.checked,
+    aog: aogEl.checked
+  };
+  const today = new Date();
+  if (new Date(obj.requestDate) > today) { showToast('Request date cannot be in the future','warning'); return; }
+  if (!obj.aircraftReg||!obj.partName||!obj.requestId||!obj.requestDate||!obj.status) { showToast('Fill all required fields','warning'); return; }
+
+  try {
+    if (editId) {
+      obj.id = editId;
+      const old = partsCache.find(x=>x.id===editId);
+      lastAction = {type:'update', old:[old], new:[obj]};
+      await updatePart(obj); editId=null; saveBtn.textContent='Save'; showToast('Record updated','success');
+    } else {
+      await addPart(obj); lastAction={type:'add', data:[obj]}; showToast('Record added','success');
+    }
+  } catch(err) { showToast(err?.name==='ConstraintError'?'Duplicate Request ID':'Error','danger'); return; }
+
+  form.reset();
+  aircraftRegEl.tomselect.clear(); 
+  requestDate.value = formatDate(new Date()); 
+  statusEl.value = 'Open'; 
+  cepEl.checked = false; 
+  aogEl.checked = false;
+  await loadAndRender();
+});
+
+resetBtn.addEventListener('click',()=>{ form.reset(); aircraftRegEl.tomselect.clear(); requestDate.value=formatDate(new Date()); statusEl.value='Open'; cepEl.checked=false; aogEl.checked=false; editId=null; saveBtn.textContent='Save'; });
+clearAllBtn.addEventListener('click',async()=>{ if(confirm('Clear all records?')){ await clearAll(); partsCache=[]; renderTable(partsCache); lastAction=null; } });
+undoBtn.addEventListener('click',async()=>{
+  if(!lastAction) return showToast('Nothing to undo','warning');
+  switch(lastAction.type){
+    case 'add': for(const p of lastAction.data) await deletePart(p.id); break;
+    case 'update': for(const p of lastAction.old) await updatePart(p); break;
+    case 'delete': for(const p of lastAction.data) await addPart(p); break;
+  }
+  lastAction=null;
+  await loadAndRender();
+});
+
+// --- Load Data ---
+async function loadAndRender(){ partsCache = await getAllParts(); renderTable(partsCache); }
+
+function attachRowHandlers(){
+  document.querySelectorAll('.btn-edit').forEach(btn=>{
+    btn.onclick=()=>{
+      const id=parseInt(btn.dataset.id);
+      const p=partsCache.find(x=>x.id===id);
+      if(!p) return;
+      editId=id; saveBtn.textContent='Update';
+      aircraftRegEl.tomselect.setValue(p.aircraftReg);
+      partName.value=p.partName;
+      requestId.value=p.requestId;
+      requestDate.value=p.requestDate;
+      statusEl.value=p.status;
+      notesEl.value=p.notes;
+      cepEl.checked=p.cep;
+      aogEl.checked=p.aog;
+    };
+  });
+  document.querySelectorAll('.btn-del').forEach(btn=>{
+    btn.onclick=async()=>{
+      if(confirm('Delete this record?')){
+        const id=parseInt(btn.dataset.id);
+        const delObj = partsCache.find(x=>x.id===id);
+        lastAction={type:'delete', data:[delObj]};
+        await deletePart(id); loadAndRender();
+      }
+    };
+  });
+}
+</script>
+</body>
+</html>
